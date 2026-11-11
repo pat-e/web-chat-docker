@@ -1,18 +1,15 @@
-# Pulls the image GitHub Actions publishes to GHCR.
-# Copy .env.example to .env and set SECRET_KEY before you expose the port.
+# Image from GitHub Container Registry.
+# Copy .env.example to .env first. env_file loads that file into the container.
+# The database is ./data/chat.db next to this file. The left port is the host port.
 
 services:
-  chat:
+  web-chat:
     image: ghcr.io/pat-e/web-chat-docker:latest
+    container_name: web-chat
+    restart: unless-stopped
     ports:
       - "5000:5000"
-    environment:
-      SECRET_KEY: ${SECRET_KEY:-change-me}
-      ADMIN_USER: ${ADMIN_USER:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    env_file:
+      - .env
     volumes:
-      - chat_data:/app/instance
-    restart: unless-stopped
-
-volumes:
-  chat_data:
+      - ./data:/app/instance

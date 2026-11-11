@@ -6,7 +6,7 @@ Web chat in Docker, with an `/admin` page for rooms. GitHub Actions builds the i
 docker pull ghcr.io/pat-e/web-chat-docker:latest
 ```
 
-The app listens on port 5000. Chat history is a SQLite file at `/app/instance/chat.db`.
+The app listens on port 5000 inside the container. Chat history is `./data/chat.db` next to `docker-compose.yml`.
 
 ## Run
 
@@ -19,7 +19,7 @@ docker compose up -d
 - Chat: <http://localhost:5000>
 - Admin: <http://localhost:5000/admin>
 
-`docker-compose.yml` pulls `ghcr.io/pat-e/web-chat-docker:latest` and keeps the database in the `chat_data` volume. Set `ADMIN_PASSWORD` in `.env` before anyone else can open the port. An empty password leaves `/admin` open.
+`docker-compose.yml` pulls `ghcr.io/pat-e/web-chat-docker:latest` and passes `.env` into the container with `env_file`. Set `ADMIN_PASSWORD` in `.env` before anyone else can open the port. An empty password leaves `/admin` open. Change the left side of `5000:5000` if that host port is already taken.
 
 ## Configuration
 
