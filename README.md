@@ -12,26 +12,14 @@ The app listens on port 5000. Chat history is a SQLite file at `/app/instance/ch
 
 ```bash
 cp .env.example .env
-# set SECRET_KEY, and ADMIN_PASSWORD if anyone else can open the port
+sed -i "s/^SECRET_KEY=change-me/SECRET_KEY=$(openssl rand -hex 32)/" .env
 docker compose up -d
 ```
 
 - Chat: <http://localhost:5000>
 - Admin: <http://localhost:5000/admin>
 
-`docker-compose.yml` pulls `ghcr.io/pat-e/web-chat-docker:latest` and keeps the database in the `chat_data` volume.
-
-Without Compose:
-
-```bash
-docker run -d --name web-chat \
-  -p 5000:5000 \
-  -e SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')" \
-  -e ADMIN_USER=admin \
-  -e ADMIN_PASSWORD=choose-one \
-  -v web-chat-data:/app/instance \
-  ghcr.io/pat-e/web-chat-docker:latest
-```
+`docker-compose.yml` pulls `ghcr.io/pat-e/web-chat-docker:latest` and keeps the database in the `chat_data` volume. Set `ADMIN_PASSWORD` in `.env` before anyone else can open the port. An empty password leaves `/admin` open.
 
 ## Configuration
 
@@ -54,17 +42,6 @@ openssl rand -hex 32
 ```
 
 `/admin` can create a room, delete the messages in a room, delete a room, or reset the whole chat back to the four default rooms.
-
-## Image tags
-
-Pushes to `main` publish:
-
-- `ghcr.io/pat-e/web-chat-docker:latest`
-- `ghcr.io/pat-e/web-chat-docker:sha-<commit>`
-
-A git tag `v1.2.3` also publishes `:1.2.3` and `:1.2`. The image is `linux/amd64` and `linux/arm64`.
-
-The workflow is `.github/workflows/publish.yml`. Pull requests build the image and do not push it.
 
 ## Where the code comes from
 
