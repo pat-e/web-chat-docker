@@ -37,9 +37,21 @@ docker run -d --name web-chat \
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `SECRET_KEY` | `change-me` | Flask session secret. Set your own. |
+| `SECRET_KEY` | `change-me` | Flask session secret. Set your own before you expose the port. |
 | `ADMIN_USER` | `admin` | User for `/admin` when a password is set. |
 | `ADMIN_PASSWORD` | empty | HTTP Basic password for `/admin`. Empty means `/admin` is open to anyone who can reach the port. |
+
+Generate a `SECRET_KEY` and paste it into `.env`:
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+The same 32 random bytes, as hex, from OpenSSL:
+
+```bash
+openssl rand -hex 32
+```
 
 `/admin` can create a room, delete the messages in a room, delete a room, or reset the whole chat back to the four default rooms.
 
@@ -61,11 +73,3 @@ The chat server is [fytroy/DockerChat](https://github.com/fytroy/DockerChat) at 
 - `admin.py` and `run.py`, the `/admin` page
 - `patch_client.py`, so an open browser follows room changes made in admin
 - the image build reads `SECRET_KEY` from the environment and turns Flask debug mode off
-
-## Package visibility
-
-The first publish can leave the GHCR package private. `docker pull` then asks for a login. Open the package settings and set **Visibility** to **Public**:
-
-<https://github.com/users/pat-e/packages/container/web-chat-docker/settings>
-
-Later pushes keep that setting. The workflow prints a warning when an anonymous pull does not succeed.
