@@ -1,0 +1,11 @@
+.env
+.env.local
+data/
+*.db
+__pycache__/
+*.py[cod]
+*.bak
+*.bak-*
+.vscode/
+.idea/
+*.swp

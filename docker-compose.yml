@@ -1,0 +1,18 @@
+# Pulls the image GitHub Actions publishes to GHCR.
+# Copy .env.example to .env and set SECRET_KEY before you expose the port.
+
+services:
+  chat:
+    image: ghcr.io/pat-e/web-chat-docker:latest
+    ports:
+      - "5000:5000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-change-me}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    volumes:
+      - chat_data:/app/instance
+    restart: unless-stopped
+
+volumes:
+  chat_data:
