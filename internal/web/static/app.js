@@ -3,7 +3,7 @@
 // HTML.
 
 const $ = (id) => document.getElementById(id)
-const { base, title: appTitle, maxUploadMb } = document.body.dataset
+const { base, title: appTitle, maxUploadMb, suggestedColor } = document.body.dataset
 const maxUpload = Number(maxUploadMb) * 1024 * 1024
 const touch = matchMedia('(hover: none)')
 const groupGap = 5 * 60 * 1000
@@ -1014,9 +1014,15 @@ document.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------------------
 // Who we are
 
+// The server knows which colors are still free.
+function defaultColor() {
+  const color = Number.parseInt(suggestedColor, 10)
+  return color >= 0 && color < 8 ? color : Math.floor(Math.random() * 8)
+}
+
 function askIdentity() {
   const first = !me
-  const color = wanted?.color ?? Math.floor(Math.random() * 8)
+  const color = wanted?.color ?? defaultColor()
   $('name').value = wanted?.name || ''
   document.querySelector(`[name="color"][value="${color}"]`).checked = true
   $('identity-title').textContent = first ? 'Who is this?' : 'Change your name'
@@ -1041,6 +1047,22 @@ $('identity').querySelector('form').onsubmit = (e) => {
   if (!me) wanted = choice // for the next connection, if this one fails
   send({ type: 'hello', ...choice })
 }
+
+// Forget who we are and go offline. The browser then sends the form, which
+// ends the session on the server.
+$('logout').addEventListener('submit', () => {
+  store.remove('user')
+  store.remove('conversation')
+  wanted = null
+  ready = false
+  clearTimeout(retryTimer)
+  clearTimeout(deadTimer)
+  const old = socket
+  socket = null // so that its end does not start a new connection
+  old?.close()
+  // The back button may bring this page back as it was.
+  addEventListener('pageshow', (e) => { if (e.persisted) location.reload() })
+})
 
 try {
   wanted = JSON.parse(store.get('user'))

@@ -3,6 +3,7 @@
 const store = {
   get(key) { try { return localStorage.getItem('webchat.' + key) } catch { return null } },
   set(key, value) { try { localStorage.setItem('webchat.' + key, value) } catch { /* private mode */ } },
+  remove(key) { try { localStorage.removeItem('webchat.' + key) } catch { /* private mode */ } },
 }
 
 const systemDark = matchMedia('(prefers-color-scheme: dark)')

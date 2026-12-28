@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,6 +107,61 @@ func TestPragmas(t *testing.T) {
 		var got string
 		if err := s.sql.QueryRow("PRAGMA " + name).Scan(&got); err != nil || got != want {
 			t.Errorf("%s = %s, %v", name, got, err)
+		}
+	}
+}
+
+func TestSuggestColor(t *testing.T) {
+	s := open(t, t.TempDir())
+	suggest := func() int {
+		t.Helper()
+		color, err := s.SuggestColor()
+		if err != nil || color < 0 || color >= Colors {
+			t.Fatal(color, err)
+		}
+		return color
+	}
+	join := func(name string, color int) {
+		t.Helper()
+		u, err := NewUser(name, color)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SaveUser(u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Nobody is here yet: any color, not always the same one.
+	seen := map[int]bool{}
+	for range 200 {
+		seen[suggest()] = true
+	}
+	if len(seen) < 2 {
+		t.Fatal("not random", seen)
+	}
+	// Every round uses each color once.
+	for round := range 3 {
+		used := map[int]bool{}
+		for i := range Colors {
+			for range 20 {
+				if color := suggest(); used[color] {
+					t.Fatalf("round %d: %d is taken, used %v", round, color, used)
+				}
+			}
+			color := suggest()
+			used[color] = true
+			join(fmt.Sprintf("user %d %d", round, i), color)
+		}
+	}
+	// Somebody changes to another color, which leaves one that fewer people have.
+	var old int
+	if err := s.sql.QueryRow("SELECT color FROM users WHERE key = 'user 0 0'").Scan(&old); err != nil {
+		t.Fatal(err)
+	}
+	join("user 0 0", (old+1)%Colors)
+	for range 20 {
+		if color := suggest(); color != old {
+			t.Fatalf("got %d, want %d", color, old)
 		}
 	}
 }

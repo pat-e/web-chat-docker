@@ -1,7 +1,7 @@
 {{template "head" .}}<title>{{.Title}}</title>
 <script src="{{.Base}}/static/app.js?v={{.Version}}" defer></script>
 </head>
-<body class="chat" data-base="{{.Base}}" data-title="{{.Title}}" data-max-upload-mb="{{.MaxUploadMB}}">
+<body class="chat" data-base="{{.Base}}" data-title="{{.Title}}" data-max-upload-mb="{{.MaxUploadMB}}" data-suggested-color="{{.SuggestedColor}}">
 <svg hidden>
 <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
@@ -27,7 +27,7 @@
 </nav>
 <div class="me">
 <button id="me" type="button" class="item" aria-label="Change your name or color"><span class="avatar" id="me-avatar"></span><span class="grow"><b id="me-name"></b><span class="muted small">Change name</span></span></button>
-<div class="row small links"><a href="{{.Base}}/admin">Admin</a>{{if .CanSignOut}}<form method="post" action="{{.Base}}/logout"><button class="link">Sign out</button></form>{{end}}</div>
+<div class="row small links"><a href="{{.Base}}/admin">Admin</a><form id="logout" method="post" action="{{.Base}}/logout"><button class="link">Sign out</button></form></div>
 </div>
 </aside>
 

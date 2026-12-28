@@ -3,7 +3,9 @@ package db
 import (
 	"database/sql"
 	"errors"
+	"math/rand/v2"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -47,6 +49,31 @@ func (s *Store) SaveUser(u User) error {
 		VALUES (?, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM messages))
 		ON CONFLICT (key) DO UPDATE SET name = excluded.name, color = excluded.color`, u.Key, u.Name, u.Color)
 	return err
+}
+
+// SuggestColor picks one of the colors that the fewest people have, so that
+// newcomers look different from everybody else while there are colors left.
+func (s *Store) SuggestColor() (int, error) {
+	used, err := collect(s.sql, func(r *sql.Rows) (color int, err error) {
+		return color, r.Scan(&color)
+	}, "SELECT color FROM users")
+	if err != nil {
+		return 0, err
+	}
+	var counts [Colors]int
+	for _, color := range used {
+		if color >= 0 && color < Colors {
+			counts[color]++
+		}
+	}
+	fewest := slices.Min(counts[:])
+	var free []int
+	for color, n := range counts {
+		if n == fewest {
+			free = append(free, color)
+		}
+	}
+	return free[rand.IntN(len(free))], nil
 }
 
 // Conv is one conversation: a room, or two people.

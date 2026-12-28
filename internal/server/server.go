@@ -169,15 +169,20 @@ func (s *Server) render(w http.ResponseWriter, status int, name string, data any
 }
 
 func (s *Server) chat(w http.ResponseWriter, _ *http.Request) {
+	color, err := s.store.SuggestColor()
+	if err != nil {
+		slog.Error("Cannot suggest a color", "error", err)
+		color = 0
+	}
 	s.render(w, http.StatusOK, "chat.html", struct {
 		view
-		MaxUploadMB int64
-		MaxText     int
-		MaxName     int
-		Colors      []struct{}
-		Emojis      []string
-		CanSignOut  bool
-	}{s.view(), s.cfg.MaxUploadMB, db.MaxText, db.MaxName, make([]struct{}, db.Colors), db.Emojis, s.cfg.ChatPassword != ""})
+		MaxUploadMB    int64
+		MaxText        int
+		MaxName        int
+		Colors         []struct{}
+		Emojis         []string
+		SuggestedColor int
+	}{s.view(), s.cfg.MaxUploadMB, db.MaxText, db.MaxName, make([]struct{}, db.Colors), db.Emojis, color})
 }
 
 type loginView struct {

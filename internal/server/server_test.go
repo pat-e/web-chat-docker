@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -244,6 +245,55 @@ func TestChatPassword(t *testing.T) {
 	s.want(s.get("/api/rooms", "Cookie", cookieName+"="+cookie.Value), 200)
 	if c := s.want(s.post("/logout", nil), 303).Cookies()[0]; c.MaxAge >= 0 || c.Value != "" {
 		t.Fatalf("%+v", c)
+	}
+}
+
+func TestSignOut(t *testing.T) {
+	color := regexp.MustCompile(`<body [^>]*data-suggested-color="([0-7])"`)
+	for name, c := range map[string]struct{ base, password string }{
+		"open":            {"", ""},
+		"passphrase":      {"", "pw"},
+		"below base path": {"/chat", "pw"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := start(t, func(cfg *config.Config) { cfg.BasePath, cfg.ChatPassword = c.base, c.password })
+			if c.password != "" {
+				s.want(s.post("/login", url.Values{"password": {c.password}}), 303)
+			}
+			page := s.want(s.get("/"), 200)
+			if !strings.Contains(page.body, `<form id="logout" method="post" action="`+c.base+`/logout">`) {
+				t.Error("there is no way to sign out")
+			}
+			if !color.MatchString(page.body) {
+				t.Error("there is no suggested color")
+			}
+			r := s.want(s.post("/logout", nil), 303)
+			if to := r.Header.Get("Location"); to != c.base+"/" {
+				t.Error(to)
+			}
+			if list := r.Cookies(); len(list) != 1 || list[0].Name != cookieName || list[0].Value != "" || list[0].MaxAge >= 0 || list[0].Path != c.base+"/" {
+				t.Error(list)
+			}
+			// The cookie jar has dropped the session.
+			if c.password == "" {
+				s.want(s.get("/"), 200)
+			} else if to := s.want(s.get("/"), 303).Header.Get("Location"); to != c.base+"/login" {
+				t.Error(to)
+			}
+		})
+	}
+}
+
+func TestSuggestedColor(t *testing.T) {
+	s := start(t, nil)
+	for i := range db.Colors - 1 {
+		u, _ := db.NewUser("user"+strconv.Itoa(i), i)
+		if err := s.store.SaveUser(u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if page := s.want(s.get("/"), 200); !strings.Contains(page.body, `data-suggested-color="7"`) {
+		t.Fatal("did not suggest the only free color")
 	}
 }
 
