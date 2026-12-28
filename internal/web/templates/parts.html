@@ -16,3 +16,7 @@
 <div class="row end"><button value="no" class="button" autofocus>Cancel</button><button value="yes" class="button danger" id="confirm-yes">Delete</button></div>
 </form>
 </dialog>{{end}}
+{{define "theme-toggle"}}<button class="theme" type="button" data-theme-toggle title="Switch between light and dark mode" aria-label="Switch between light and dark mode">
+<span class="sun"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.3M12 19.2v2.3M2.5 12h2.3M19.2 12h2.3M5.28 5.28l1.63 1.63M17.09 17.09l1.63 1.63M5.28 18.72l1.63-1.63M17.09 6.91l1.63-1.63"/></svg></span>
+<span class="moon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.7 8.7 0 0 1 9.8 3.5a8.7 8.7 0 1 0 10.7 10.7z"/></svg></span>
+</button>{{end}}

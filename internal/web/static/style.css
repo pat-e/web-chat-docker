@@ -57,7 +57,17 @@ code { font-size: .92em; }
 }
 .icon:hover, .icon[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
 svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-svg .fill { fill: currentColor; }
+/* Sun and moon side by side: the one in use is highlighted. */
+.theme {
+  position: relative; flex: none; display: flex; gap: 2px; padding: 3px;
+  border: 1px solid var(--line); border-radius: 18px; background: var(--panel); color: var(--muted);
+}
+.theme::after { content: ""; position: absolute; inset: -5px; } /* easier to tap */
+.theme span { display: grid; place-items: center; width: 30px; height: 28px; border-radius: 14px; }
+.theme svg { width: 18px; height: 18px; }
+.theme:hover { border-color: var(--accent); color: var(--ink); }
+:root[data-theme="light"] .sun, :root[data-theme="dark"] .moon { background: var(--mine); color: var(--accent); }
+:root[data-theme="light"] .sun svg, :root[data-theme="dark"] .moon svg { fill: currentColor; }
 input:not([type="radio"], [type="file"]) {
   width: 100%; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
 }

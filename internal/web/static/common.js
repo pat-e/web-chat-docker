@@ -12,8 +12,16 @@ function applyTheme() {
   const dark = saved ? saved === 'dark' : systemDark.matches
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   document.querySelector('meta[name="theme-color"]').content = dark ? '#1b211d' : '#e8ece4'
+  const label = dark ? 'Switch to light mode' : 'Switch to dark mode'
+  for (const toggle of document.querySelectorAll('[data-theme-toggle]')) {
+    toggle.title = label
+    toggle.setAttribute('aria-label', label)
+    toggle.dataset.state = dark ? 'dark' : 'light'
+  }
 }
 applyTheme()
+// The buttons do not exist yet while the head runs.
+document.addEventListener('DOMContentLoaded', applyTheme)
 systemDark.addEventListener('change', applyTheme)
 addEventListener('storage', applyTheme)
 
