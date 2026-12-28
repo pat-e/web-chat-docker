@@ -139,6 +139,8 @@ body.chat { display: grid; grid-template-columns: 280px minmax(0, 1fr); height: 
 .day { display: flex; align-items: center; gap: 12px; margin: 20px 0 8px; color: var(--muted); font-size: 13px; font-weight: 600; }
 .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 
+.sys { margin: 14px 24px 0; text-align: center; overflow-wrap: anywhere; }
+
 .msg { position: relative; display: flex; align-items: flex-end; gap: 6px; margin-top: 3px; padding-left: 46px; }
 .msg.first { margin-top: 14px; }
 .msg > .avatar { position: absolute; left: 0; top: 0; }

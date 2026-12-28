@@ -22,7 +22,7 @@ import (
 //go:embed schema.sql
 var schema string
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 // Error is a message for the user, not a fault of the server.
 type Error string
@@ -72,6 +72,11 @@ func Open(dir string) (*Store, error) {
 		}
 		if version > schemaVersion {
 			return fmt.Errorf("chat.db was written by a newer version (schema %d)", version)
+		}
+		if version == 1 {
+			if _, err := tx.Exec("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT ''"); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(schema + fmt.Sprintf("PRAGMA user_version = %d;", schemaVersion)); err != nil {
 			return err

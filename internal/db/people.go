@@ -45,10 +45,137 @@ func NewUser(name string, color int) (User, error) {
 
 // SaveUser remembers a person, or their new color or spelling.
 func (s *Store) SaveUser(u User) error {
-	_, err := s.sql.Exec(`INSERT INTO users (key, name, color, joined_id)
-		VALUES (?, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM messages))
-		ON CONFLICT (key) DO UPDATE SET name = excluded.name, color = excluded.color`, u.Key, u.Name, u.Color)
+	_, err := s.SignIn(u, false)
 	return err
+}
+
+// SignIn is SaveUser, but with keepColor a person who is already known keeps
+// the color they have. It returns the person as saved.
+func (s *Store) SignIn(u User, keepColor bool) (User, error) {
+	err := s.sql.QueryRow(`INSERT INTO users (key, name, color, joined_id)
+		VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(id), 0) FROM messages))
+		ON CONFLICT (key) DO UPDATE SET name = excluded.name, color = CASE WHEN ?4 THEN color ELSE excluded.color END
+		RETURNING color`, u.Key, u.Name, u.Color, keepColor).Scan(&u.Color)
+	return u, err
+}
+
+// RenameUser gives a person a new name, color or both, also in everything they
+// wrote before. Unless only the color or the spelling changed, it adds a notice
+// to each of their conversations and returns these messages.
+func (s *Store) RenameUser(oldKey string, u User) (notices []Message, err error) {
+	err = s.tx(func(tx *sql.Tx) error {
+		var oldName string
+		err := tx.QueryRow("SELECT name FROM users WHERE key = ?", oldKey).Scan(&oldName)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if u.Key != oldKey {
+			var taken string
+			err := tx.QueryRow("SELECT name FROM users WHERE key = ?", u.Key).Scan(&taken)
+			if err == nil {
+				return Error("Someone is already named " + taken + ". Sign out first to switch to that name.")
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
+		for _, change := range []struct {
+			query string
+			args  []any
+		}{
+			{"UPDATE users SET key = ?, name = ?, color = ? WHERE key = ?", []any{u.Key, u.Name, u.Color, oldKey}},
+			{"UPDATE messages SET from_key = ?, from_name = ? WHERE from_key = ?", []any{u.Key, u.Name, oldKey}},
+			{"UPDATE reactions SET user_key = ?, user_name = ? WHERE user_key = ?", []any{u.Key, u.Name, oldKey}},
+		} {
+			if _, err := tx.Exec(change.query, change.args...); err != nil {
+				return err
+			}
+		}
+		if u.Key == oldKey {
+			return nil
+		}
+		if err := moveKey(tx, oldKey, u.Key); err != nil {
+			return err
+		}
+		notices, err = addNotices(tx, u, oldName+" changed their name to "+u.Name)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return notices, nil
+}
+
+// moveKey changes the key of a person where it addresses conversations.
+func moveKey(tx *sql.Tx, oldKey, newKey string) error {
+	if _, err := tx.Exec("UPDATE messages SET to_key = ? WHERE to_key = ?", newKey, oldKey); err != nil {
+		return err
+	}
+	// Nobody has the new key, so a row that is in the way is a leftover.
+	if _, err := tx.Exec("UPDATE OR REPLACE reads SET user_key = ? WHERE user_key = ?", newKey, oldKey); err != nil {
+		return err
+	}
+	convs, err := collect(tx, scanString, `SELECT conv FROM messages WHERE to_key <> '' AND (from_key = ?1 OR to_key = ?1)
+		UNION SELECT conv FROM reads WHERE conv LIKE 'dm:%'`, newKey)
+	if err != nil {
+		return err
+	}
+	for _, conv := range convs {
+		// Names contain no colon.
+		peer, other, _ := strings.Cut(strings.TrimPrefix(conv, "dm:"), ":")
+		if peer == oldKey {
+			peer = other
+		} else if other != oldKey {
+			continue // the watermark of two other people
+		}
+		moved := Conv{Me: newKey, Peer: peer}.Key()
+		if _, err := tx.Exec("UPDATE messages SET conv = ? WHERE conv = ?", moved, conv); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE OR REPLACE reads SET conv = ? WHERE conv = ?", moved, conv); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addNotices tells every conversation in which a person took part something
+// about them.
+func addNotices(tx *sql.Tx, u User, text string) ([]Message, error) {
+	type place struct{ conv, peer string }
+	places, err := collect(tx, func(r *sql.Rows) (p place, err error) { return p, r.Scan(&p.conv, &p.peer) },
+		`SELECT conv, MAX(CASE WHEN to_key = ?1 THEN from_key ELSE to_key END) FROM messages
+		WHERE kind = '' AND (from_key = ?1 OR to_key = ?1) GROUP BY conv ORDER BY MAX(id)`, u.Key)
+	if err != nil {
+		return nil, err
+	}
+	var notices []Message
+	for _, p := range places {
+		// In a direct conversation the two people decide who may see it. In a
+		// room nobody is the author.
+		var from User
+		if p.peer != "" {
+			from = u
+		}
+		result, err := tx.Exec(`INSERT INTO messages (conv, from_key, from_name, to_key, text, search, created_at, kind)
+			VALUES (?, ?, ?, ?, ?, '', ?, ?)`, p.conv, from.Key, from.Name, p.peer, text, now(), KindSystem)
+		if err != nil {
+			return nil, err
+		}
+		id, err := result.LastInsertId()
+		if err != nil {
+			return nil, err
+		}
+		m, err := message(tx, "m.id = ?", id)
+		if err != nil {
+			return nil, err
+		}
+		notices = append(notices, m)
+	}
+	return notices, nil
 }
 
 // SuggestColor picks one of the colors that the fewest people have, so that
@@ -144,7 +271,7 @@ func (s *Store) Rooms(userKey string) ([]Room, error) {
 		return v, r.Scan(&v.Name, &v.Description, &v.Unread)
 	}, `SELECT name, description, (
 			SELECT COUNT(*) FROM messages m
-			WHERE m.conv = 'room:' || rooms.name AND m.from_key <> ?1 AND m.id > COALESCE(
+			WHERE m.conv = 'room:' || rooms.name AND m.kind = '' AND m.from_key <> ?1 AND m.id > COALESCE(
 				(SELECT last_id FROM reads WHERE user_key = ?1 AND conv = 'room:' || rooms.name),
 				(SELECT joined_id FROM users WHERE key = ?1), 0))
 		FROM rooms ORDER BY id`, userKey)
@@ -226,7 +353,7 @@ type Partner struct {
 	LastID int64 `json:"lastId"`
 }
 
-// Partners lists the most recent conversation first.
+// Partners lists the most recent conversation first. Notices do not count.
 func (s *Store) Partners(userKey string) ([]Partner, error) {
 	return collect(s.sql, func(r *sql.Rows) (v Partner, err error) {
 		return v, r.Scan(&v.Key, &v.Name, &v.Color, &v.LastID, &v.Unread)
@@ -234,7 +361,7 @@ func (s *Store) Partners(userKey string) ([]Partner, error) {
 			SELECT CASE m.from_key WHEN ?1 THEN m.to_key ELSE m.from_key END AS peer,
 				MAX(m.id) AS last, SUM(m.to_key = ?1 AND m.id > COALESCE(r.last_id, 0)) AS unread
 			FROM messages m LEFT JOIN reads r ON r.user_key = ?1 AND r.conv = m.conv
-			WHERE m.to_key <> '' AND (m.from_key = ?1 OR m.to_key = ?1)
+			WHERE m.to_key <> '' AND m.kind = '' AND (m.from_key = ?1 OR m.to_key = ?1)
 			GROUP BY m.conv
 		) d LEFT JOIN users u ON u.key = d.peer ORDER BY d.last DESC`, userKey)
 }

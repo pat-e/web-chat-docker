@@ -82,7 +82,7 @@
 <label for="name">Your name</label>
 <input id="name" required maxlength="{{.MaxName}}" autocomplete="nickname" autocapitalize="words">
 <fieldset><legend>Your color</legend><div class="colors">{{range $i, $_ := .Colors}}<label class="avatar c{{$i}}"><input type="radio" name="color" value="{{$i}}" aria-label="Color {{$i}}"></label>{{end}}</div></fieldset>
-<p class="muted small">Your messages belong to your name. Use the same name on your other devices.</p>
+<p id="identity-hint" class="muted small">Your messages belong to your name. Use the same name on your other devices.</p>
 <p id="identity-error" class="notice bad" role="alert" hidden></p>
 <div class="row end"><button class="button" type="button" id="identity-cancel">Cancel</button><button class="button primary" id="identity-save">Start chatting</button></div>
 </form>

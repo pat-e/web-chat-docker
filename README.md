@@ -67,7 +67,7 @@ For standalone `docker run` or running from source, you can also set `HOST` (def
 
 ## Good to know
 
-- **Your name is your identity.** This is intentionally built for a trusted household without user accounts. Use the same name across your phone, tablet, and desktop to keep your DMs and unread badges in sync. Anyone who types that same name can see those DMs and delete those messages—`CHAT_PASSWORD` keeps outsiders out, not housemates from each other. Changing your name starts a separate identity while older messages stay under the previous name.
+- **Your name is your identity.** This is intentionally built for a trusted household without user accounts. Use the same name across your phone, tablet, and desktop to keep your DMs and unread badges in sync. Anyone who types that same name can see those DMs and delete those messages—`CHAT_PASSWORD` keeps outsiders out, not housemates from each other. Using **Change name** renames your identity across your past messages, DMs, and reactions and posts a short notice in those conversations (use **Sign out** first if you want to switch to someone else's name).
 - **Brute-force protection.** Ten wrong passwords within 5 minutes temporarily block that IP address on `/login` and `/admin` until the window expires. Behind a reverse proxy, requests share the proxy's source IP.
 - **Upgrading from v1.1 (Python/Flask)?** See [migration.md](migration.md) for the exact `docker-compose.yml` and `.env` changes. History from v1.1 isn't migrated; if you point `./data:/data` at an old `chat.db`, the server automatically renames it to `chat-old-<timestamp>.db` on first start and begins with a fresh database.
 

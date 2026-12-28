@@ -625,3 +625,243 @@ func TestOldDatabaseIsSetAside(t *testing.T) {
 		t.Fatal(id, err)
 	}
 }
+
+func TestMigrationFromV1(t *testing.T) {
+	dir := t.TempDir()
+	v1, err := os.ReadFile("testdata/schema-v1.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := sql.Open("sqlite", filepath.Join(dir, "chat.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(string(v1) + `
+		INSERT INTO rooms (name, created_at) VALUES ('garden', 1);
+		INSERT INTO users (key, name, color) VALUES ('alex', 'Alex', 3), ('sam', 'Sam', 4);
+		INSERT INTO messages (conv, from_key, from_name, to_key, text, search, created_at) VALUES
+			('room:garden', 'alex', 'Alex', '', 'Hi', 'hi', 5), ('dm:alex:sam', 'sam', 'Sam', 'alex', 'psst', 'psst', 6);
+		INSERT INTO reactions VALUES (1, '👍', 'sam', 'Sam', 7);
+		INSERT INTO reads VALUES ('sam', 'room:garden', 1);
+		PRAGMA user_version = 1;`); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// The second time there is nothing left to migrate.
+	for range 2 {
+		s := open(t, dir)
+		var version int
+		if err := s.sql.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != schemaVersion {
+			t.Fatal(version, err)
+		}
+		if got := roomNames(t, s); !slices.Equal(got, []string{"garden"}) {
+			t.Fatal(got)
+		}
+		list, _, err := s.Messages(RoomConv("garden"), Query{Search: "HI"})
+		if err != nil || len(list) != 1 || list[0].ID != 1 || list[0].Kind != "" || list[0].From != (User{"alex", "Alex", 3}) || len(list[0].Reactions) != 1 {
+			t.Fatalf("%+v %v", list, err)
+		}
+		if p, err := s.Partners("alex"); err != nil || len(p) != 1 || p[0].Unread != 1 {
+			t.Fatalf("%+v %v", p, err)
+		}
+		s.Close()
+	}
+	s := open(t, dir)
+	if notices, err := s.RenameUser("alex", User{"lex", "Lex", 3}); err != nil || len(notices) != 2 {
+		t.Fatalf("%+v %v", notices, err)
+	}
+}
+
+func TestRenameUser(t *testing.T) {
+	s := open(t, t.TempDir())
+	home, random := RoomConv("home"), RoomConv("random")
+	early := add(t, s, home, person(t, s, "Kim"), "before Test was here")
+	test, sam, kim := person(t, s, "Test"), person(t, s, "Sam"), person(t, s, "Kim")
+	sent, _, err := s.AddMessage(NewMessage{Conv: home, From: test, Text: "mine", CID: "c1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs := add(t, s, home, kim, "about something else")
+	add(t, s, random, kim, "Test never wrote here")
+	toSam := add(t, s, dm(t, test, sam), test, "psst")
+	add(t, s, dm(t, sam, test), sam, "what?")
+	add(t, s, dm(t, kim, test), kim, "only Kim wrote")
+	others := add(t, s, dm(t, kim, sam), kim, "not about Test")
+	for _, u := range []User{test, sam} {
+		if _, err := s.React(theirs.ID, "👍", u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range []struct {
+		user User
+		conv Conv
+		id   int64
+	}{{test, home, theirs.ID}, {test, dm(t, test, sam), toSam.ID}, {sam, dm(t, test, sam), toSam.ID}, {sam, dm(t, kim, sam), others.ID},
+		// Somebody read a conversation that was never one. It must not be in the way.
+		{User{Key: "zoe"}, home, 1}, {sam, Conv{Me: "sam", Peer: "zoe"}, 1}} {
+		if err := s.MarkRead(r.user.Key, r.conv, r.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unread := func(key string) string {
+		t.Helper()
+		rooms, err := s.Rooms(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		partners, err := s.Partners(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := fmt.Sprint(rooms[0].Unread, rooms[2].Unread)
+		for _, p := range partners {
+			out += fmt.Sprintf(" %s:%d:%d", p.Name, p.LastID, p.Unread)
+		}
+		return out
+	}
+	before := []string{unread("test"), unread("sam"), unread("kim")}
+
+	zoe := User{Key: "zoe", Name: "Zoe", Color: 5} // sorts after "sam", unlike "kim"
+	notices, err := s.RenameUser("test", zoe)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The person, with everything they did.
+	var joined int64
+	if err := s.sql.QueryRow("SELECT joined_id FROM users WHERE key = 'zoe' AND name = 'Zoe' AND color = 5").Scan(&joined); err != nil || joined != early.ID {
+		t.Fatal(joined, err)
+	}
+	for _, query := range []string{
+		"SELECT COUNT(*) FROM users WHERE key = 'test'",
+		"SELECT COUNT(*) FROM messages WHERE from_key = 'test' OR to_key = 'test' OR from_name = 'Test' OR conv LIKE '%test%'",
+		"SELECT COUNT(*) FROM reactions WHERE user_key = 'test' OR user_name = 'Test'",
+		"SELECT COUNT(*) FROM reads WHERE user_key = 'test' OR conv LIKE '%test%'",
+	} {
+		var n int
+		if err := s.sql.QueryRow(query).Scan(&n); err != nil || n != 0 {
+			t.Errorf("%s: %d, %v", query, n, err)
+		}
+	}
+	if m, err := s.Message(sent.ID, "zoe"); err != nil || m.From != zoe {
+		t.Fatalf("%+v %v", m, err)
+	}
+	if m, err := s.Message(theirs.ID, "zoe"); err != nil || m.From.Name != "Kim" || !slices.Contains(m.Reactions[0].Keys, "zoe") || !slices.Contains(m.Reactions[0].Names, "Zoe") {
+		t.Fatalf("%+v %v", m, err)
+	}
+	if list, _, err := s.Messages(dm(t, sam, zoe), Query{}); err != nil || !slices.Equal(texts(list), []string{"psst", "what?", "Test changed their name to Zoe"}) || *list[1].To != zoe {
+		t.Fatal(texts(list), err)
+	}
+	// Sending again after a lost connection still finds the first one.
+	if m, added, err := s.AddMessage(NewMessage{Conv: home, From: zoe, Text: "mine", CID: "c1"}); err != nil || added || m.ID != sent.ID {
+		t.Fatal(m.ID, added, err)
+	}
+
+	// Nothing became unread or read, for anybody, and no list changed its order.
+	for i, key := range []string{"zoe", "sam", "kim"} {
+		if got, want := unread(key), strings.ReplaceAll(before[i], "Test", "Zoe"); got != want {
+			t.Errorf("%s has %s, want %s", key, got, want)
+		}
+	}
+
+	// One notice in every conversation Test took part in, and nowhere else.
+	var where []string
+	for _, m := range notices {
+		if m.Kind != KindSystem || m.Text != "Test changed their name to Zoe" || m.At == 0 {
+			t.Errorf("%+v", m)
+		}
+		if m.To == nil {
+			where = append(where, m.Room)
+			if m.From != (User{}) || !m.VisibleTo("anybody") {
+				t.Errorf("%+v", m)
+			}
+			continue
+		}
+		where = append(where, "@"+m.To.Key)
+		if m.From != zoe || !m.VisibleTo("zoe") || !m.VisibleTo(m.To.Key) || m.VisibleTo("anybody") {
+			t.Errorf("%+v", m)
+		}
+	}
+	if !slices.Equal(where, []string{"home", "@sam", "@kim"}) {
+		t.Fatal(where)
+	}
+	for _, m := range notices {
+		conv := RoomConv(m.Room)
+		if m.To != nil {
+			conv = dm(t, *m.To, zoe)
+		}
+		if list, _, err := s.Messages(conv, Query{Search: "changed"}); err != nil || len(list) != 0 {
+			t.Errorf("found %q, %v", texts(list), err)
+		}
+		if _, err := s.React(m.ID, "👍", zoe); err == nil || errors.Is(err, ErrNotFound) {
+			t.Error("reacted to a notice", err)
+		}
+		if _, err := s.DeleteMessage(m.ID, "zoe"); err == nil || errors.Is(err, ErrNotFound) {
+			t.Error("deleted a notice", err)
+		}
+	}
+	// Notices are no participation: the next change adds as many.
+	if again, err := s.RenameUser("zoe", User{Key: "test", Name: "Test"}); err != nil || len(again) != 3 || again[0].Text != "Zoe changed their name to Test" {
+		t.Fatalf("%+v %v", again, err)
+	}
+}
+
+func TestRenameUserRejected(t *testing.T) {
+	s := open(t, t.TempDir())
+	alex, _ := person(t, s, "Alex"), person(t, s, "Sam")
+	m := add(t, s, RoomConv("home"), alex, "hi")
+	if _, err := s.RenameUser("alex", User{Key: "sam", Name: "SAM"}); err != Error("Someone is already named Sam. Sign out first to switch to that name.") {
+		t.Fatal(err)
+	}
+	if _, err := s.RenameUser("nobody", User{Key: "new", Name: "New"}); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	list, _, err := s.Messages(RoomConv("home"), Query{})
+	if err != nil || len(list) != 1 || list[0].ID != m.ID || list[0].From != alex {
+		t.Fatalf("%+v %v", list, err)
+	}
+}
+
+// A new color or spelling is no news, but applies to old messages as well.
+func TestRenameUserSameKey(t *testing.T) {
+	s := open(t, t.TempDir())
+	alex, sam := person(t, s, "alex"), person(t, s, "Sam")
+	m := add(t, s, dm(t, alex, sam), alex, "hi")
+	if _, err := s.React(m.ID, "👍", alex); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []User{{"alex", "alex", 6}, {"alex", "Alex", 6}} {
+		if notices, err := s.RenameUser("alex", u); err != nil || len(notices) != 0 {
+			t.Fatalf("%+v %v", notices, err)
+		}
+		list, _, err := s.Messages(dm(t, alex, sam), Query{})
+		if err != nil || len(list) != 1 || list[0].From != u || list[0].Reactions[0].Names[0] != u.Name {
+			t.Fatalf("%+v %v", list, err)
+		}
+	}
+}
+
+func TestSignInKeepsColor(t *testing.T) {
+	s := open(t, t.TempDir())
+	for _, step := range []struct {
+		name  string
+		color int
+		keep  bool
+		want  int
+	}{{"Pat", 3, true, 3}, {"pat", 5, true, 3}, {"Pat", 6, false, 6}, {"Pat", 0, true, 6}} {
+		u, err := NewUser(step.name, step.color)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := s.SignIn(u, step.keep)
+		if err != nil || saved != (User{"pat", step.name, step.want}) {
+			t.Fatalf("%+v: %+v %v", step, saved, err)
+		}
+		var color int
+		if err := s.sql.QueryRow("SELECT color FROM users WHERE key = 'pat'").Scan(&color); err != nil || color != step.want {
+			t.Fatal(color, err)
+		}
+	}
+}

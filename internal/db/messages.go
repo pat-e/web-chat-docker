@@ -34,6 +34,10 @@ type File struct {
 	Kind string `json:"kind"` // image, video, audio or file
 }
 
+// KindSystem marks a notice of the server. Nobody can react to it, delete it or
+// find it, and it never counts as unread.
+const KindSystem = "system"
+
 type Message struct {
 	ID        int64      `json:"id"`
 	Room      string     `json:"room,omitempty"`
@@ -44,6 +48,7 @@ type Message struct {
 	CID       string     `json:"cid,omitempty"`
 	File      *File      `json:"file,omitempty"`
 	Reactions []Reaction `json:"reactions"`
+	Kind      string     `json:"kind,omitempty"` // empty or KindSystem
 }
 
 // VisibleTo tells whether a person may see the message.
@@ -52,7 +57,7 @@ func (m Message) VisibleTo(userKey string) bool {
 }
 
 const selectMessages = `SELECT m.id, m.conv, m.from_key, m.from_name, COALESCE(f.color, 0),
-		m.to_key, COALESCE(t.name, m.to_key), COALESCE(t.color, 0), m.text, m.created_at, m.cid,
+		m.to_key, COALESCE(t.name, m.to_key), COALESCE(t.color, 0), m.text, m.created_at, m.cid, m.kind,
 		COALESCE(u.id, ''), COALESCE(u.file, ''), COALESCE(u.name, ''), COALESCE(u.size, 0), COALESCE(u.mime, ''), COALESCE(u.kind, ''),
 		(SELECT json_group_array(json_array(emoji, user_key, user_name)) FROM
 			(SELECT * FROM reactions WHERE message_id = m.id ORDER BY created_at, user_key))
@@ -65,7 +70,7 @@ func scanMessage(r *sql.Rows) (m Message, err error) {
 	var conv, reactions, file string
 	var to User
 	var f File
-	if err = r.Scan(&m.ID, &conv, &m.From.Key, &m.From.Name, &m.From.Color, &to.Key, &to.Name, &to.Color, &m.Text, &m.At, &m.CID,
+	if err = r.Scan(&m.ID, &conv, &m.From.Key, &m.From.Name, &m.From.Color, &to.Key, &to.Name, &to.Color, &m.Text, &m.At, &m.CID, &m.Kind,
 		&f.ID, &file, &f.Name, &f.Size, &f.Mime, &f.Kind, &reactions); err != nil {
 		return m, err
 	}
@@ -142,7 +147,7 @@ func (s *Store) Messages(c Conv, q Query) ([]Message, bool, error) {
 	}
 	if text := strings.ToLower(strings.TrimSpace(q.Search)); text != "" {
 		// SQLite's LIKE only folds ASCII letters.
-		where, args = where+" AND instr(m.search, ?) > 0", append(args, text)
+		where, args = where+" AND m.kind = '' AND instr(m.search, ?) > 0", append(args, text)
 	}
 	list, err := collect(s.sql, scanMessage, selectMessages+where+" ORDER BY m.id DESC LIMIT ?", append(args, q.Limit+1)...)
 	if err != nil {
@@ -242,6 +247,9 @@ func (s *Store) React(id int64, emoji string, u User) (m Message, err error) {
 		if !m.VisibleTo(u.Key) {
 			return ErrNotFound
 		}
+		if m.Kind != "" {
+			return Error("You cannot react to a notice.")
+		}
 		result, err := tx.Exec("DELETE FROM reactions WHERE message_id = ? AND emoji = ? AND user_key = ?", id, emoji, u.Key)
 		if err != nil {
 			return err
@@ -268,6 +276,9 @@ func (s *Store) DeleteMessage(id int64, userKey string) (m Message, err error) {
 		}
 		if !m.VisibleTo(userKey) {
 			return ErrNotFound
+		}
+		if m.Kind != "" {
+			return Error("Notices cannot be deleted.")
 		}
 		if m.From.Key != userKey {
 			return Error("You can only delete your own messages.")

@@ -86,7 +86,8 @@ let attempts = 0
 let retryAt = 0
 let retryTimer = 0
 let deadTimer = 0
-let wanted = null // the name and color to introduce ourselves with
+let wanted = null // the hello to introduce ourselves with: { name, color, keepColor }
+let renames = 0 // how often somebody changed their name since the page opened
 
 function send(event) {
   if (socket?.readyState !== WebSocket.OPEN) return false
@@ -190,8 +191,7 @@ const handlers = {
   welcome(e) {
     const known = me?.key === e.me.key
     me = e.me
-    wanted = { name: me.name, color: me.color }
-    store.set('user', JSON.stringify(wanted))
+    remember()
     ready = true
     attempts = 0
     if ($('identity').open) $('identity').close()
@@ -208,7 +208,7 @@ const handlers = {
     for (const item of outbox) post(item)
   },
   error(e) {
-    if (e.request === 'hello') {
+    if (e.request === 'hello' || e.request === 'rename') {
       if (!$('identity').open) askIdentity()
       $('identity-error').textContent = e.message
       $('identity-error').hidden = false
@@ -243,9 +243,53 @@ const handlers = {
     renderSidebar()
     showHeading()
   },
+  user_updated(e) {
+    const { oldKey, user } = e
+    const isMe = me.key === oldKey
+    renames++
+    if (isMe) {
+      me = user
+      remember()
+      showMe()
+      if ($('identity').open) $('identity').close()
+    }
+    for (const p of partners) if (p.key === oldKey) Object.assign(p, user)
+    if (online.delete(oldKey)) online.set(user.key, user)
+    // The conversation with the person, wherever we keep something for it.
+    const old = personConv({ key: oldKey })
+    const now = personConv(user)
+    for (const conv of [active, ...outbox.map((o) => o.conv)]) if (conv?.key === old.key) Object.assign(conv, now)
+    if (active?.key === now.key) store.set('conversation', JSON.stringify(active))
+    if (loading?.key === old.key) loading.key = now.key
+    move(drafts, old.key, now.key)
+    move(typing, old.key, now.key)
+    for (const people of typing.values()) {
+      const t = move(people, oldKey, user.key)
+      if (t) t.name = user.name
+    }
+    for (const m of [...messages, ...(found?.messages || [])]) {
+      renamePerson(m, oldKey, user)
+      renderPeople(m)
+    }
+    for (const held of loading?.held || []) renamePerson(held.message || held, oldKey, user)
+    layout()
+    renderSidebar()
+    showHeading()
+    showTyping()
+    // The server may have answered under the new name before we knew it, and
+    // then found nothing.
+    if (active?.dm && (isMe || active.dm === user.key)) load()
+  },
   message(e) {
     const m = e.message
     const key = keyOf(m)
+    if (m.kind === 'system') {
+      if (key === active.key) {
+        upsert(m)
+        layout()
+      }
+      return
+    }
     const mine = m.from.key === me.key
     if (mine) removeWaiting(m.cid)
     typing.get(key)?.delete(m.from.key)
@@ -298,6 +342,35 @@ const handlers = {
   },
 }
 
+// remember keeps who we are for the next connection. By then the color may have
+// changed on another device, so it only counts if the server has forgotten us.
+function remember() {
+  wanted = { name: me.name, color: me.color, keepColor: true }
+  store.set('user', JSON.stringify(wanted))
+}
+
+// move gives the value of a map another key, and returns it.
+function move(map, from, to) {
+  const value = map.get(from)
+  if (value !== undefined && from !== to) {
+    map.delete(from)
+    map.set(to, value)
+  }
+  return value
+}
+
+// renamePerson updates a message, or an event about one.
+function renamePerson(m, oldKey, user) {
+  if (m.from?.key === oldKey) m.from = user
+  if (m.to?.key === oldKey) m.to = user
+  for (const r of m.reactions || []) {
+    const i = r.keys.indexOf(oldKey)
+    if (i < 0) continue
+    r.keys[i] = user.key
+    r.names[i] = user.name
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Conversations
 
@@ -340,13 +413,23 @@ function historyPath(extra) {
   return '/api/messages?' + q
 }
 
+// getPage gets a page of the active conversation. If somebody changed their
+// name meanwhile, the answer may have the old one, so it asks again.
+async function getPage(extra) {
+  for (;;) {
+    const before = renames
+    const page = await api(historyPath(extra))
+    if (before === renames) return page
+  }
+}
+
 // load gets the latest messages, also after a reconnect. What is already on
 // the page stays, so the reading position does too.
 async function load() {
   const mine = (loading = { held: loading && active.key === loading.key ? loading.held : [], key: active.key })
   let page = null
   try {
-    page = await api(historyPath({}))
+    page = await getPage({})
   } catch (error) {
     if (loading === mine && ready) toast('Could not load the messages. ' + error.message)
   }
@@ -373,7 +456,7 @@ $('older').onclick = async () => {
   const list = search ? search.messages : messages
   button.disabled = true
   try {
-    const page = await api(historyPath({ before: list[0]?.id, q: search?.text }))
+    const page = await getPage({ before: list[0]?.id, q: search?.text })
     if (conv !== active || search !== found) return
     if (search) {
       search.messages = [...page.messages, ...search.messages]
@@ -415,12 +498,12 @@ function markRead() {
     place.unread = 0
     renderSidebar()
   }
-  const last = messages.findLast((m) => m.from.key !== me.key)
+  const last = messages.findLast((m) => m.kind !== 'system' && m.from.key !== me.key)
   if (!last || last.id <= (place.readId || 0)) return
   place.readId = last.id
-  const event = { type: 'read', ...target(active), id: last.id }
+  const conv = active
   clearTimeout(readTimer)
-  readTimer = setTimeout(() => send(event), 200)
+  readTimer = setTimeout(() => send({ type: 'read', ...target(conv), id: last.id }), 200)
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -543,21 +626,27 @@ function layout() {
   const list = found ? found.messages : messages
   const wanted = []
   const used = new Set()
-  let last = null
+  let last = null // the message above, if the next one can join its group
+  let lastDay = null
   for (const m of list) {
     const day = dayOf(m.at)
-    if (!last || dayOf(last.at) !== day) {
+    if (lastDay !== day) {
       if (!days.has(day)) days.set(day, make('div', { className: 'day' }, make('span')))
       const divider = days.get(day)
       divider.firstChild.textContent = dayName(day)
       wanted.push(divider)
       last = null
+      lastDay = day
     }
     if (!nodes.has(m.id)) nodes.set(m.id, messageNode(m))
     const node = nodes.get(m.id)
-    node.classList.toggle('first', !last || last.from.key !== m.from.key || m.at - last.at > groupGap)
     wanted.push(node)
     used.add(m.id)
+    if (m.kind === 'system') {
+      last = null
+      continue
+    }
+    node.classList.toggle('first', !last || last.from.key !== m.from.key || m.at - last.at > groupGap)
     last = m
   }
   const keep = new Set(wanted)
@@ -577,18 +666,36 @@ function layout() {
 }
 
 function messageNode(m) {
-  const mine = m.from.key === me.key
+  if (m.kind === 'system') return make('p', { className: 'sys muted small', textContent: m.text, title: full.format(m.at) })
   const bubble = make('div', { className: 'bubble' })
   if (m.file) bubble.append(fileNode(m.file))
   if (m.text) bubble.append(textNode(m.text))
   bubble.append(make('time', { textContent: clock.format(m.at), title: full.format(m.at), dateTime: new Date(m.at).toISOString() }))
-  const node = make('article', { className: 'msg' + (mine ? ' mine' : '') },
+  const node = make('article', { className: 'msg' },
     avatar(m.from),
-    make('div', { className: 'body' }, make('div', { className: `name c${m.from.color}`, textContent: m.from.name }), bubble, make('div', { className: 'reactions' })),
-    make('button', { type: 'button', className: 'icon more', 'aria-label': mine ? 'React or delete' : 'React', 'aria-expanded': 'false' }, icon('smile')))
+    make('div', { className: 'body' }, make('div'), bubble, make('div', { className: 'reactions' })),
+    make('button', { type: 'button', className: 'icon more', 'aria-expanded': 'false' }, icon('smile')))
   node.dataset.id = m.id
-  fillReactions(node, m)
+  fillPeople(node, m)
   return node
+}
+
+// fillPeople shows who wrote a message and who reacted. It leaves the content
+// alone, so a playing video goes on when somebody changes their name.
+function fillPeople(node, m) {
+  const mine = m.from.key === me.key
+  node.classList.toggle('mine', mine)
+  node.querySelector('.avatar').replaceWith(avatar(m.from))
+  const name = node.querySelector('.body').firstChild
+  name.className = 'name c' + m.from.color
+  name.textContent = m.from.name
+  node.querySelector('.more').setAttribute('aria-label', mine ? 'React or delete' : 'React')
+  fillReactions(node, m)
+}
+
+function renderPeople(m) {
+  const node = nodes.get(m.id)
+  if (node && m.kind !== 'system') fillPeople(node, m)
 }
 
 const onlyEmoji = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u200d\ufe0f\s]){1,14}$/u
@@ -634,7 +741,7 @@ function fillReactions(node, m) {
 
 function renderReactions(m) {
   const node = nodes.get(m.id)
-  if (node) fillReactions(node, m)
+  if (node && m.kind !== 'system') fillReactions(node, m)
 }
 
 function react(id, emoji) {
@@ -693,7 +800,7 @@ async function search() {
     return
   }
   try {
-    const page = await api(historyPath({ q: text }))
+    const page = await getPage({ q: text })
     if (run !== searches) return
     found = { text, messages: page.messages, more: page.more }
     stick = true
@@ -1020,19 +1127,28 @@ function defaultColor() {
   return color >= 0 && color < 8 ? color : Math.floor(Math.random() * 8)
 }
 
+const hints = [
+  'Your messages belong to your name. Use the same name on your other devices.',
+  'Your past messages will show the new name too. To switch to a different person, sign out instead.',
+]
+let picked = false // a color was chosen, not just suggested
+
 function askIdentity() {
   const first = !me
+  picked = false
   const color = wanted?.color ?? defaultColor()
   $('name').value = wanted?.name || ''
   document.querySelector(`[name="color"][value="${color}"]`).checked = true
   $('identity-title').textContent = first ? 'Who is this?' : 'Change your name'
   $('identity-save').textContent = first ? 'Start chatting' : 'Save'
+  $('identity-hint').textContent = hints[first ? 0 : 1]
   $('identity-cancel').hidden = first
   $('identity-error').hidden = true
   $('identity').showModal()
   $('name').select()
 }
 $('me').onclick = () => { toggleMenu(false); askIdentity() }
+$('identity').addEventListener('click', (e) => { if (e.target.name === 'color') picked = true })
 $('identity-cancel').onclick = () => $('identity').close()
 $('identity').oncancel = (e) => { if (!me) e.preventDefault() }
 $('identity').onclose = () => { if (!me) askIdentity() } // some browsers close it anyway
@@ -1044,7 +1160,12 @@ $('identity').querySelector('form').onsubmit = (e) => {
     $('identity-error').hidden = false
     return
   }
-  if (!me) wanted = choice // for the next connection, if this one fails
+  if (me) {
+    send({ type: 'rename', ...choice })
+    return
+  }
+  choice.keepColor = !picked // this may be somebody who already has a color
+  wanted = choice // for the next connection, if this one fails
   send({ type: 'hello', ...choice })
 }
 
@@ -1066,6 +1187,7 @@ $('logout').addEventListener('submit', () => {
 
 try {
   wanted = JSON.parse(store.get('user'))
+  if (wanted) wanted.keepColor = true
 } catch { /* ask again */ }
 connect()
 if (!wanted?.name) {

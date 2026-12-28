@@ -50,9 +50,11 @@ func New(store *db.Store) *Hub { return &Hub{store: store, clients: map[*client]
 // request is anything a client can send. Which fields count depends on Type.
 type request struct {
 	Type string `json:"type"`
-	// hello
+	// hello, rename
 	Name  string `json:"name"`
-	Color int    `json:"color"`
+	Color int    `json:"color"` // keeps the saved color if it is missing or negative
+	// hello. Somebody new gets the color, everybody else keeps theirs.
+	KeepColor bool `json:"keepColor"`
 	// send, typing, read
 	Room string `json:"room"`
 	DM   string `json:"dm"`
@@ -106,7 +108,7 @@ func (h *Hub) Serve(conn *websocket.Conn) {
 			return
 		}
 		alive("")
-		var r request
+		r := request{Color: -1}
 		if json.Unmarshal(data, &r) != nil {
 			r = request{}
 		}
@@ -226,6 +228,8 @@ func (h *Hub) handle(c *client, r request) error {
 		return db.Error("Please enter your name first.")
 	}
 	switch r.Type {
+	case "rename":
+		return h.rename(c, r)
 	case "send":
 		conv, err := r.conv(c.user)
 		if err != nil {
@@ -284,7 +288,7 @@ func (h *Hub) hello(c *client, r request) error {
 	if err != nil {
 		return err
 	}
-	if err := h.store.SaveUser(u); err != nil {
+	if u, err = h.store.SignIn(u, r.KeepColor || r.Color < 0); err != nil {
 		return err
 	}
 	// The new color or spelling applies to all devices of the person.
@@ -300,6 +304,34 @@ func (h *Hub) hello(c *client, r request) error {
 	}
 	event["type"], event["me"] = "welcome", u
 	c.push(encode(event))
+	h.presence()
+	return nil
+}
+
+// rename changes who a person is everywhere, also in what they wrote before.
+func (h *Hub) rename(c *client, r request) error {
+	oldKey := c.user.Key
+	if r.Color < 0 {
+		r.Color = c.user.Color
+	}
+	u, err := db.NewUser(r.Name, r.Color)
+	if err != nil {
+		return err
+	}
+	notices, err := h.store.RenameUser(oldKey, u)
+	if err != nil {
+		return err
+	}
+	// All devices of the person.
+	for o := range h.clients {
+		if o.user.Key == oldKey {
+			o.user = u
+		}
+	}
+	h.send(object{"type": "user_updated", "oldKey": oldKey, "user": u}, everyone)
+	for _, m := range notices {
+		h.send(object{"type": "message", "message": m}, audience(m))
+	}
 	h.presence()
 	return nil
 }

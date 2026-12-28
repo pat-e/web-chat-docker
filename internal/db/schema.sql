@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
 -- in rooms. search is the lowercased text and file name. cid comes from the
 -- client, so a message that is sent again after a lost connection is stored
 -- once. AUTOINCREMENT, because clients page by id and remember what they read.
+-- kind is empty for what people write, and 'system' for a notice of the server.
 CREATE TABLE IF NOT EXISTS messages (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     conv       TEXT    NOT NULL,
@@ -28,7 +29,8 @@ CREATE TABLE IF NOT EXISTS messages (
     text       TEXT    NOT NULL,
     search     TEXT    NOT NULL,
     cid        TEXT    NOT NULL DEFAULT '',
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    kind       TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS messages_conv ON messages (conv, id);
 CREATE INDEX IF NOT EXISTS messages_dm_from ON messages (from_key) WHERE to_key <> '';

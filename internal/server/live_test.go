@@ -316,6 +316,37 @@ func TestRoomsChanged(t *testing.T) {
 	sam.expect("message")
 }
 
+// What a page asks for over HTTP follows a new name, too.
+func TestRenameHistory(t *testing.T) {
+	s := start(t, nil)
+	test, sam := s.dial("Test"), s.dial("Sam")
+	test.expect("welcome")
+	sam.expect("welcome")
+	test.send(map[string]any{"type": "send", "dm": "sam", "text": "psst"})
+	id := sam.expect("message").message(t).ID
+	sam.send(map[string]any{"type": "read", "dm": "test", "id": id})
+	sam.quiet()
+	test.expect("message")
+	test.send(map[string]any{"type": "rename", "name": "Zoe", "color": 2})
+	test.expect("user_updated")
+	sam.expect("user_updated")
+	if m := sam.expect("message").message(t); m.Kind != db.KindSystem || m.To.Key != "sam" {
+		t.Fatalf("%+v", m)
+	}
+	page := s.want(s.get("/api/messages?user=Sam&dm=zoe"), 200).body
+	for _, want := range []string{`"text":"psst"`, `"name":"Zoe"`, `"kind":"system"`, "Test changed their name to Zoe"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %s in %s", want, page)
+		}
+	}
+	if page := s.want(s.get("/api/messages?user=Sam&dm=test"), 200).body; strings.Contains(page, "psst") {
+		t.Error(page)
+	}
+	if w := s.dial("Sam").expect("welcome"); len(w.Partners) != 1 || w.Partners[0].Name != "Zoe" || w.Partners[0].Unread != 0 {
+		t.Fatalf("%+v", w.Partners)
+	}
+}
+
 // Everybody must see all messages in the same order, whoever sends them.
 func TestConcurrentOrder(t *testing.T) {
 	s := start(t, nil)
