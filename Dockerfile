@@ -1,9 +1,9 @@
 FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS builder
 WORKDIR /src
-COPY go.mod go.sum ./
+COPY src/go.mod src/go.sum ./
 RUN go mod download
-COPY cmd/ cmd/
-COPY internal/ internal/
+COPY src/cmd/ cmd/
+COPY src/internal/ internal/
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /webchat ./cmd/webchat
 

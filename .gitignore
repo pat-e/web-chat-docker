@@ -1,4 +1,5 @@
 /webchat
+/src/webchat
 data/
 .env
 .env.local

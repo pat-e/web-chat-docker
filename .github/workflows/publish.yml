@@ -32,6 +32,9 @@ jobs:
     runs-on: ubuntu-latest
     # The race detector needs CGO and a C compiler, which this image has.
     container: golang:1.25-bookworm
+    defaults:
+      run:
+        working-directory: src
     permissions:
       contents: read
     steps:

@@ -1,9 +1,10 @@
 *
-!go.mod
-!go.sum
-!cmd/
-!internal/
+!src/go.mod
+!src/go.sum
+!src/cmd/
+!src/internal/
 !docker-entrypoint.sh
 **/*_test.go
+**/testdata/
 **/.env*
 **/*.db*
