@@ -1,13 +1,17 @@
-# Local wrapper around upstream fytroy/DockerChat (source in ./src)
-FROM python:3.9-slim
-WORKDIR /app
-COPY src/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY src/ .
-# Hardening: secret key from env, no Flask debug mode
-RUN sed -i "s|app.config\[.SECRET_KEY.\] = .secret!.|app.config[\"SECRET_KEY\"] = os.environ.get(\"SECRET_KEY\", \"change-me\")|; s|debug=True|debug=False|" app.py \
- && grep -q "os.environ.get(\"SECRET_KEY\"" app.py && grep -q "debug=False" app.py
-# Local admin page (/admin) and client hook for room changes
-COPY admin.py run.py patch_client.py ./
-RUN python patch_client.py && rm patch_client.py
-CMD ["python", "run.py"]
+FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS builder
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/ cmd/
+COPY internal/ internal/
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /webchat ./cmd/webchat
+
+FROM alpine:3.23
+RUN apk add --no-cache su-exec tini tzdata ca-certificates
+COPY --from=builder /webchat /usr/local/bin/webchat
+COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+ENV HOST=0.0.0.0 PORT=5000 DATA_DIR=/data PUID=1000 PGID=1000 UMASK=002 TZ=UTC
+EXPOSE 5000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD wget -qO- "http://127.0.0.1:${PORT:-5000}/healthz" || exit 1
+ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/docker-entrypoint.sh"]

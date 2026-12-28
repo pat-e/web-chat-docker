@@ -1,15 +1,41 @@
-# Image from GitHub Container Registry.
-# Copy .env.example to .env first. env_file loads that file into the container.
-# The database is ./data/chat.db next to this file. The left port is the host port.
+# Docker Compose for web-chat-docker (home servers, NAS, Raspberry Pi, Portainer).
+# Works out of the box without a .env file. Copy .env.example to .env to customize settings.
 
 services:
   web-chat:
     image: ghcr.io/pat-e/web-chat-docker:latest
+    # Uncomment to build locally from source instead of pulling from GHCR:
+    # build: .
     container_name: web-chat
     restart: unless-stopped
+
     ports:
+      # Web UI port: "HOST_PORT:5000" -> open http://<your-server-ip>:5000
+      # If port 5000 is already taken, change only the LEFT number (e.g. "8080:5000").
+      # Behind a reverse proxy on the same host, use "127.0.0.1:5000:5000".
       - "5000:5000"
-    env_file:
-      - .env
+
     volumes:
-      - ./data:/app/instance
+      # Stores chat.db, uploaded files (uploads/), and the cookie key (.secret).
+      # Keep this folder private.
+      - ./data:/data
+
+    environment:
+      # File ownership (Linux UID/GID). Run `id` on your host to match your user.
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      UMASK: "${UMASK:-002}"
+      TZ: "${TZ:-UTC}"
+
+      # Chat display name and upload limit
+      APP_TITLE: "${APP_TITLE:-Home Chat}"
+      MAX_UPLOAD_MB: "${MAX_UPLOAD_MB:-25}"
+
+      # Optional shared household passphrase and /admin credentials
+      CHAT_PASSWORD: "${CHAT_PASSWORD:-}"
+      ADMIN_USER: "${ADMIN_USER:-admin}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+
+      # Optional reverse-proxy subpath (e.g. "/chat") and custom cookie signing key
+      BASE_PATH: "${BASE_PATH:-}"
+      SECRET_KEY: "${SECRET_KEY:-}"

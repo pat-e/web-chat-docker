@@ -1,0 +1,49 @@
+{{template "head" .}}<title>Admin · {{.Title}}</title>
+<script src="{{.Base}}/static/admin.js?v={{.Version}}" defer></script>
+</head>
+<body class="admin">
+{{$base := .Base}}{{$many := gt (len .Rooms) 1}}
+<header class="row">
+<a class="button" href="{{.Base}}/">← Back to chat</a>
+<span class="grow"></span>
+<button class="button" type="button" data-theme-toggle>Light / dark</button>
+</header>
+<main>
+<h1>{{.Title}} admin</h1>
+{{if .Notice}}<p class="notice good" role="status">{{.Notice}}</p>{{end}}
+{{if .Error}}<p class="notice bad" role="alert">{{.Error}}</p>{{end}}
+{{if .Open}}<p class="notice">Everyone who can open the chat can use this page. Set <code>ADMIN_PASSWORD</code> to protect it.</p>{{end}}
+
+<section class="card">
+<h2>Rooms</h2>
+<ul class="rooms">
+{{range .Rooms}}<li>
+<div class="grow">
+<strong># {{.Name}}</strong>{{if .Description}} <span class="muted">{{.Description}}</span>{{end}}
+<div class="muted small">{{.Messages}} message{{if ne .Messages 1}}s{{end}} · {{.Uploads}} file{{if ne .Uploads 1}}s{{end}}{{if .Uploads}} · {{size .Bytes}}{{end}}</div>
+</div>
+<form method="post" action="{{$base}}/admin/rooms/{{.Name}}/clear" data-confirm="Delete all messages and files in #{{.Name}}?" data-yes="Clear room"><button class="button"{{if not .Messages}} disabled{{end}}>Clear</button></form>
+{{if $many}}<form method="post" action="{{$base}}/admin/rooms/{{.Name}}/delete" data-confirm="Delete #{{.Name}} with all its messages and files?" data-yes="Delete room"><button class="button danger">Delete</button></form>{{end}}
+</li>
+{{end}}</ul>
+<p class="muted small">Direct messages: {{.DMs.Messages}} message{{if ne .DMs.Messages 1}}s{{end}} · {{.DMs.Uploads}} file{{if ne .DMs.Uploads 1}}s{{end}}{{if .DMs.Uploads}} · {{size .DMs.Bytes}}{{end}}</p>
+</section>
+
+<section class="card">
+<h2>New room</h2>
+<form method="post" action="{{.Base}}/admin/rooms" class="fields">
+<div><label for="name">Name</label><input id="name" name="name" required maxlength="30" placeholder="garden" autocapitalize="none" autocomplete="off"></div>
+<div class="grow"><label for="description">Description</label><input id="description" name="description" maxlength="200" placeholder="What is it for? (optional)" autocomplete="off"></div>
+<button class="button primary">Create room</button>
+</form>
+</section>
+
+<section class="card">
+<h2>Start over</h2>
+<p>Deletes every room, message, direct message and file, and creates the three default rooms again. This cannot be undone.</p>
+<form method="post" action="{{.Base}}/admin/reset" data-confirm="Delete the whole chat, with all direct messages and files? This cannot be undone." data-yes="Delete everything"><button class="button danger">Reset the chat</button></form>
+</section>
+</main>
+{{template "confirm"}}
+</body>
+</html>

@@ -1,0 +1,99 @@
+{{template "head" .}}<title>{{.Title}}</title>
+<script src="{{.Base}}/static/app.js?v={{.Version}}" defer></script>
+</head>
+<body class="chat" data-base="{{.Base}}" data-title="{{.Title}}" data-max-upload-mb="{{.MaxUploadMB}}">
+<svg hidden>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-clip" viewBox="0 0 24 24"><path d="m20 11.5-8.3 8.3a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></symbol>
+<symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14.5c1 1.4 2.4 2.1 4 2.1s3-.7 4-2.1M9 9.5v.01M15 9.5v.01"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M4.5 12 3.5 4.5 21 12 3.5 19.5zM4.5 12H12"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+<symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path class="fill" d="M12 3.5a8.5 8.5 0 0 1 0 17z"/></symbol>
+</svg>
+
+<div id="shade" hidden></div>
+<aside id="sidebar" aria-label="Conversations">
+<div class="row brand">
+<img src="{{.Base}}/static/favicon.svg?v={{.Version}}" alt="" width="32" height="32">
+<h1 class="grow">{{.Title}}</h1>
+<button class="icon" type="button" data-theme-toggle aria-label="Switch between light and dark"><svg><use href="#i-theme"/></svg></button>
+</div>
+<nav class="lists">
+<h2>Rooms</h2><ul id="rooms"></ul>
+<h2>People</h2><ul id="people"></ul>
+<p id="alone" class="muted small" hidden>Nobody else is here right now.</p>
+</nav>
+<div class="me">
+<button id="me" type="button" class="item" aria-label="Change your name or color"><span class="avatar" id="me-avatar"></span><span class="grow"><b id="me-name"></b><span class="muted small">Change name</span></span></button>
+<div class="row small links"><a href="{{.Base}}/admin">Admin</a>{{if .CanSignOut}}<form method="post" action="{{.Base}}/logout"><button class="link">Sign out</button></form>{{end}}</div>
+</div>
+</aside>
+
+<main id="main">
+<header class="row top">
+<button class="icon" id="open-menu" type="button" aria-label="Open conversations" aria-controls="sidebar" aria-expanded="false"><svg><use href="#i-menu"/></svg><span id="menu-badge" class="badge" hidden></span></button>
+<div class="grow heading"><h2 id="title"></h2><p id="subtitle" class="muted small"></p></div>
+<button class="icon" id="open-search" type="button" aria-label="Search this conversation" aria-expanded="false"><svg><use href="#i-search"/></svg></button>
+</header>
+<form id="search" class="row" role="search" hidden>
+<input id="search-text" type="search" placeholder="Search this conversation" aria-label="Search this conversation" autocomplete="off" enterkeyhint="search">
+<span id="search-count" class="muted small" role="status"></span>
+<button class="icon" id="close-search" type="button" aria-label="Close search"><svg><use href="#i-close"/></svg></button>
+</form>
+<div id="status" role="status" hidden><span id="status-text"></span> <button class="link" id="retry" type="button">Retry now</button></div>
+
+<div id="stage">
+<div id="scroller" tabindex="-1">
+<div id="messages">
+<button id="older" class="button" type="button" hidden>Load older messages</button>
+<p id="empty" class="muted" hidden></p>
+<div id="log" role="log" aria-label="Messages"></div>
+<div id="outbox"></div>
+</div>
+</div>
+<button id="jump" class="button" type="button" hidden><svg><use href="#i-down"/></svg><span id="jump-text">Latest</span></button>
+<div id="drop" hidden><p>Drop files to share them here</p></div>
+</div>
+
+<div id="typing" class="muted small" aria-live="polite"></div>
+<form id="composer">
+<ul id="attachments" hidden></ul>
+<div class="row box">
+<button class="icon" id="attach" type="button" aria-label="Add photos or files"><svg><use href="#i-clip"/></svg></button>
+<input id="files" type="file" multiple hidden>
+<textarea id="text" rows="1" maxlength="{{.MaxText}}" aria-label="Message" enterkeyhint="send"></textarea>
+<button class="icon" id="open-emoji" type="button" aria-label="Insert an emoji" aria-expanded="false"><svg><use href="#i-smile"/></svg></button>
+<button class="icon send" id="send" aria-label="Send" disabled><svg><use href="#i-send"/></svg></button>
+</div>
+</form>
+</main>
+
+<div id="emoji" class="popover" role="dialog" aria-label="Emoji" hidden></div>
+<div id="actions" class="popover" role="dialog" aria-label="React or delete" hidden>
+{{range .Emojis}}<button type="button" class="emoji" data-react="{{.}}" aria-label="React with {{.}}">{{.}}</button>{{end}}
+<button type="button" class="button danger" id="delete">Delete</button>
+</div>
+
+<dialog id="identity" class="card" aria-labelledby="identity-title">
+<form method="dialog">
+<h2 id="identity-title">Who is this?</h2>
+<label for="name">Your name</label>
+<input id="name" required maxlength="{{.MaxName}}" autocomplete="nickname" autocapitalize="words">
+<fieldset><legend>Your color</legend><div class="colors">{{range $i, $_ := .Colors}}<label class="avatar c{{$i}}"><input type="radio" name="color" value="{{$i}}" aria-label="Color {{$i}}"></label>{{end}}</div></fieldset>
+<p class="muted small">Your messages belong to your name. Use the same name on your other devices.</p>
+<p id="identity-error" class="notice bad" role="alert" hidden></p>
+<div class="row end"><button class="button" type="button" id="identity-cancel">Cancel</button><button class="button primary" id="identity-save">Start chatting</button></div>
+</form>
+</dialog>
+<dialog id="lightbox" aria-label="Photo">
+<div class="row bar"><span id="photo-name" class="grow"></span><a class="button" id="photo-save">Download</a><button class="icon" type="button" id="photo-close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+<img id="photo" alt="">
+</dialog>
+{{template "confirm"}}
+<div id="toasts" role="alert"></div>
+<noscript><p class="notice bad">This chat needs JavaScript.</p></noscript>
+</body>
+</html>

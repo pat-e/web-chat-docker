@@ -1,0 +1,18 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#e8ece4">
+<meta name="robots" content="noindex">
+<link rel="icon" href="{{.Base}}/static/favicon.svg?v={{.Version}}" type="image/svg+xml">
+<link rel="stylesheet" href="{{.Base}}/static/style.css?v={{.Version}}">
+<script src="{{.Base}}/static/common.js?v={{.Version}}"></script>
+{{end}}
+{{define "confirm"}}<dialog id="confirm" class="card" aria-labelledby="confirm-text">
+<form method="dialog">
+<p id="confirm-text"></p>
+<div class="row end"><button value="no" class="button" autofocus>Cancel</button><button value="yes" class="button danger" id="confirm-yes">Delete</button></div>
+</form>
+</dialog>{{end}}

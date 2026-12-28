@@ -1,0 +1,16 @@
+{{template "head" .}}<title>{{.Title}}</title>
+</head>
+<body class="center">
+<main class="card login">
+<img src="{{.Base}}/static/favicon.svg?v={{.Version}}" alt="" width="56" height="56">
+<h1>{{.Title}}</h1>
+<form method="post" action="{{.Base}}/login">
+<input type="text" name="username" value="household" autocomplete="username" hidden>
+<label for="password">Household passphrase</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required autofocus{{if .Error}} aria-invalid="true" aria-describedby="problem"{{end}}>
+{{if .Error}}<p class="notice bad" id="problem" role="alert">{{.Error}}</p>{{end}}
+<button class="button primary">Come in</button>
+</form>
+</main>
+</body>
+</html>

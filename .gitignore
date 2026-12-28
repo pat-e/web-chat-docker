@@ -1,9 +1,10 @@
+/webchat
+data/
 .env
 .env.local
-data/
 *.db
-__pycache__/
-*.py[cod]
+*.db-shm
+*.db-wal
 *.bak
 *.bak-*
 .vscode/
